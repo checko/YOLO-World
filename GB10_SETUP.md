@@ -72,10 +72,17 @@ Created a new demo at `demo/yoloworld_demo.py` using ultralytics:
 
 ```python
 from ultralytics import YOLO
+import torch
 
 model = YOLO("yolov8l-worldv2.pt")
+
+# IMPORTANT: Set classes on CPU to avoid CLIP tokenizer CUDA issue
+model.to("cpu")
 model.set_classes(["person", "car", "dog", "cat"])
-results = model.predict(source="image.jpg")
+
+# Then run inference on GPU
+device = "cuda" if torch.cuda.is_available() else "cpu"
+results = model.predict(source="image.jpg", device=device)
 ```
 
 ---
@@ -91,9 +98,32 @@ The server binds to `0.0.0.0:8070`, making it accessible from other devices on t
 
 ---
 
+## Problem 2: CLIP Tokenizer CUDA Device Mismatch
+
+When running `model.set_classes()` on CUDA, you may encounter:
+
+```
+RuntimeError: Expected all tensors to be on the same device, but got index is on cpu, 
+different from other tensors on cuda:0 (when checking argument in method wrapper_CUDA__index_select)
+```
+
+**Root Cause**: The CLIP text encoder's token embedding expects tensors on CPU, but the model is on CUDA.
+
+**Solution**: Call `set_classes()` while the model is on CPU, then move to CUDA for inference:
+
+```python
+model.to("cpu")
+model.set_classes(classes)  # CLIP tokenization happens on CPU
+# Inference uses device="cuda" parameter
+results = model.predict(source=image, device="cuda")
+```
+
+---
+
 ## Key Takeaways
 
 1. **GB10 requires PyTorch nightly** for sm_121 (Blackwell) CUDA support
 2. **Pre-built mmcv wheels** don't support Blackwell, and source compilation fails due to CUDA mismatch
 3. **Use ultralytics** as an alternative—provides YOLO-World with pure PyTorch, no mmcv needed
 4. **PyTorch nightly cu128** works on GB10 despite system CUDA being 13.0 (driver compatibility)
+5. **CLIP tokenizer bug**: Call `set_classes()` on CPU to avoid device mismatch
