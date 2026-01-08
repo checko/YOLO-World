@@ -9,14 +9,18 @@ from ultralytics import YOLO
 import numpy as np
 from PIL import Image
 import cv2
+import torch
 
 # Initialize models (lazily loaded)
 models = {}
+last_classes = {}
 
 def get_model(model_size: str = "yolov8l-worldv2"):
     """Get or load a YOLO-World model."""
     if model_size not in models:
-        models[model_size] = YOLO(f"{model_size}.pt")
+        # Load model on CPU first to avoid CLIP tokenizer CUDA issues
+        model = YOLO(f"{model_size}.pt")
+        models[model_size] = model
     return models[model_size]
 
 
@@ -30,14 +34,25 @@ def run_detection(image: Image.Image, classes: str, confidence: float, model_siz
     if not class_list:
         class_list = ["person", "car", "dog", "cat"]
     
-    # Get model and set classes
+    # Get model
     model = get_model(model_size)
-    model.set_classes(class_list)
+    
+    # Only update classes if they changed (avoid repeated CLIP calls)
+    class_key = (model_size, tuple(class_list))
+    if class_key not in last_classes:
+        # Set classes on CPU to avoid CLIP tokenizer CUDA issue
+        model.to("cpu")
+        model.set_classes(class_list)
+        last_classes[class_key] = True
+    
+    # Move to GPU for inference
+    device = "cuda" if torch.cuda.is_available() else "cpu"
     
     # Run inference
     results = model.predict(
         source=image,
         conf=confidence,
+        device=device,
         verbose=False
     )
     
